@@ -414,3 +414,41 @@ fn test_parse_cert_from_der() {
         "CN=Ferdinand Linnenberg CA"
     );
 }
+
+#[cfg(feature = "untested")]
+#[test]
+#[ignore]
+fn reset() {
+    let mut yk = YUBIKEY.lock().unwrap();
+    let default_key = MgmKey::get_default(&yk).unwrap();
+
+    // first make sure the yubikey has some content
+    yk.authenticate(&default_key).unwrap();
+    let slot = SlotId::Retired(RetiredSlotId::R1);
+    let _ = piv::generate(
+        &mut yk,
+        slot,
+        AlgorithmId::Rsa2048,
+        PinPolicy::Default,
+        TouchPolicy::Default,
+    )
+    .unwrap();
+    assert!(yk.piv_keys().unwrap().len() != 0);
+
+    // cannot reset if PIN and PUK are not blocked
+    assert_eq!(yk.reset_device(), Err(Error::GenericError));
+
+    // block PIN and PUK
+    let retries = yk.get_pin_retries().unwrap();
+    let pin = [0x30, 0x42, 0x41, 0x44, 0x46, 0x30];
+    for _ in 0..retries {
+        let _ = yk.change_pin(&pin, &pin);
+    }
+    assert_eq!(yk.get_pin_retries().unwrap(), 0);
+    yk.block_puk().unwrap();
+
+    yk.deauthenticate().unwrap();
+    yk.reset_device().unwrap();
+
+    assert_eq!(yk.piv_keys().unwrap().len(), 0);
+}
